@@ -1,0 +1,20 @@
+{
+  "name": "token-speed-market",
+  "owner": {
+    "name": "NaIWaniubi"
+  },
+  "plugins": [
+    {
+      "name": "token-speed",
+      "source": "./token-speed",
+      "version": "0.1.1",
+      "description": "Show live model output speed (tokens/sec) in the ZCode composer status slot, sourced from ZCode's native generation events.",
+      "displayName": "Token Speed",
+      "displayName_i18n": { "zh-CN": "输出速度" },
+      "description_i18n": {
+        "zh-CN": "在输入框状态位实时显示模型输出速度（tokens/秒），数据来自 ZCode 内核原生生成事件，无需任何权限。"
+      },
+      "category": "utilities"
+    }
+  ]
+}

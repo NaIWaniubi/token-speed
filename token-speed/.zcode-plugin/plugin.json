@@ -1,0 +1,37 @@
+{
+  "name": "token-speed",
+  "version": "0.1.1",
+  "description": "Show live model output speed (tokens/sec) in the composer status slot, sourced from ZCode's native generation events.",
+  "author": {
+    "name": "NaIWaniubi"
+  },
+  "extension": {
+    "engines": {
+      "zcode": "^1.4.0"
+    },
+    "main": "./main.mjs",
+    "activationEvents": [
+      "onAvailable"
+    ],
+    "contributes": {
+      "commands": [
+        {
+          "id": "show",
+          "title": "输出速度明细"
+        }
+      ]
+    }
+  },
+  "slots": {
+    "composer.status": [
+      {
+        "id": "speed",
+        "target": {
+          "command": "show"
+        },
+        "order": 0,
+        "title": "输出速度"
+      }
+    ]
+  }
+}
