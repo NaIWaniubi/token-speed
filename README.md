@@ -80,6 +80,8 @@ Show live model output speed (tok/s), TTFT, context usage and recent requests in
     ├── .zcode-plugin/plugin.json    插件清单（含 extension / slots / views 声明）
     ├── main.mjs                     订阅生成事件与上下文，更新状态位、注册明细面板
     └── view-details.js              明细面板页面（宿主按纯文本读取的沙箱 HTML）
+tests/
+└── smoke.mjs                        冒烟测试（mock ctx，node tests/smoke.mjs）
 ```
 
 ## 许可证
