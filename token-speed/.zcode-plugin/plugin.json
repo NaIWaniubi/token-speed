@@ -1,7 +1,7 @@
 {
   "name": "token-speed",
-  "version": "0.2.0",
-  "description": "Show live model output speed (tok/s), TTFT and context usage in the ZCode composer status slot — native extension API only, no asar patch, zero permissions.",
+  "version": "0.3.0",
+  "description": "Show live model output speed (tok/s), TTFT, context usage and recent requests in the ZCode composer status slot + details panel — native extension API only, no asar patch, zero permissions.",
   "author": {
     "name": "NaIWaniubi"
   },
@@ -17,7 +17,20 @@
       "commands": [
         {
           "id": "show",
-          "title": "输出速度明细"
+          "title": {
+            "zh-CN": "输出速度明细",
+            "en-US": "Output speed details"
+          }
+        }
+      ],
+      "views": [
+        {
+          "id": "details",
+          "title": {
+            "zh-CN": "输出速度明细",
+            "en-US": "Speed details"
+          },
+          "icon": "activity"
         }
       ]
     }
@@ -31,6 +44,20 @@
         },
         "order": 0,
         "title": "输出速度"
+      }
+    ],
+    "sidePane.launcher": [
+      {
+        "id": "details",
+        "target": {
+          "view": "details"
+        },
+        "order": 0,
+        "title": {
+          "zh-CN": "输出速度明细",
+          "en-US": "Speed details"
+        },
+        "icon": "activity"
       }
     ]
   }
