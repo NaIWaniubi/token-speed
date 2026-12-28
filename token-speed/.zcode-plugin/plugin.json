@@ -1,7 +1,7 @@
 {
   "name": "token-speed",
-  "version": "0.1.1",
-  "description": "Show live model output speed (tokens/sec) in the composer status slot, sourced from ZCode's native generation events.",
+  "version": "0.2.0",
+  "description": "Show live model output speed (tok/s), TTFT and context usage in the ZCode composer status slot — native extension API only, no asar patch, zero permissions.",
   "author": {
     "name": "NaIWaniubi"
   },

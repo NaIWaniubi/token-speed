@@ -1,22 +1,27 @@
-// token-speed — 在输入框状态位显示实时模型输出速度。
+// token-speed — 在输入框状态位显示实时输出速度与上下文占用。
 //
-// 数据来源：ZCode 内核原生发出的 models.onDidGenerate 事件
-//   { sessionId, workspace, requestId, model:{providerId,modelId},
-//     phase: "streaming" | "final", outputTokensPerSecond,
-//     outputTokens?, timeToFirstTokenMs? }
-// 该能力 grant 为 "none"，不需要任何权限，也不需要读磁盘或猜路径。
+// 架构：只用 ZCode 原生扩展 API（无 app.asar 修改、无 DOM 注入、零常驻进程）。
+//   - models.onDidGenerate      流式/终值事件，带 outputTokensPerSecond、timeToFirstTokenMs
+//   - context.get          {sessionId} → 上下文组成（estimatedTokens / providerContextTokens / model.contextWindow）
+//   - context.onDidChange          → {sessionId} 变化时重取
+//   - workbench.visibleSessions / onDidChange → 当前可见会话列表（找焦点会话）
+//  这些能力在宿主里都是 grant: "none"，不需要任何权限。
 //
 // 显示：composer.status 插槽（scope=session，每插件最多 1 项）。
-//   条面只有一行 text（上限 40 字符），明细全部放进 tooltip（上限 200）。
+//   条面一行 text（上限 40 字符），明细进 tooltip（上限 200）。
 
 const MAX_TEXT = 40;
 const MAX_TOOLTIP = 200;
+const SLOT_ID = "speed";
 
 let disposers = [];
 // 最近一次终值，按 sessionId+requestId 记录：流式阶段缺 outputTokens/首字耗时时用它兜底。
-// 必须带 requestId，否则同一会话的下一个请求会串到上一个请求的明细。
 const lastFinal = new Map();
 const reqKey = (e) => `${e.sessionId}\u0000${e.requestId ?? ""}`;
+
+// 每会话的当前显示状态
+const speedState = new Map(); // sessionId -> { tps, detail }
+const ctxState = new Map(); // sessionId -> { used, window, pct }
 
 function clampText(s) {
   const t = String(s ?? "");
@@ -36,8 +41,15 @@ function fmtTps(v) {
   return v.toFixed(1);
 }
 
-// 运行时降级：extension/slots 是未公开 API，未来版本可能改名或收紧。
-// 一旦 slots.update 连续失败，就永久停用状态位（只留日志），不发散错误、不拖慢会话。
+function fmtTokens(n) {
+  if (!Number.isFinite(n) || n < 0) return "?";
+  if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + "M";
+  if (n >= 1e3) return (n / 1e3).toFixed(n >= 1e5 ? 0 : 1) + "k";
+  return String(Math.round(n));
+}
+
+// 运行时降级：extension/slots 未来版本可能改名或收紧。
+// 一旦 slots.update 连续失败，就永久停用状态位（只留日志），不拖慢会话。
 let slotDisabled = false;
 let slotFailures = 0;
 const SLOT_FAILURE_LIMIT = 3;
@@ -50,7 +62,7 @@ function setSlot(ctx, sessionId, text, tooltip, log) {
   try {
     // composer.status 是 session 作用域，必须带上 sessionId，
     // 否则值会落到 app 作用域、在别的会话里也串显。
-    ctx.slots.update("speed", patch, { sessionId });
+    ctx.slots.update(SLOT_ID, patch, { sessionId });
     slotFailures = 0;
     return true;
   } catch (err) {
@@ -73,6 +85,56 @@ function detailLines(rec, phase) {
   if (rec.model) parts.push(rec.model);
   parts.push(phase === "final" ? "已完成" : "生成中");
   return parts.join(" · ");
+}
+
+// 把「速度」和「上下文占用」合成一次状态位更新。
+function render(ctx, sessionId, log) {
+  const s = speedState.get(sessionId);
+  const c = ctxState.get(sessionId);
+  if (!s && !c) return;
+
+  const head = [];
+  if (s && s.tps) head.push(`${s.tps} tok/s`);
+  if (c) head.push(`ctx ${c.pct}%`);
+
+  const tip = [];
+  if (s && s.detail) tip.push(s.detail);
+  if (c) tip.push(`上下文 ${fmtTokens(c.used)}/${fmtTokens(c.window)}（${c.pct}%）`);
+
+  setSlot(ctx, sessionId, head.join(" · "), tip.join(" · "), log);
+}
+
+function storeSpeed(sessionId, tps, detail) {
+  speedState.set(sessionId, { tps, detail });
+}
+
+async function refreshContext(ctx, sessionId, log) {
+  if (!ctx?.context?.get || typeof sessionId !== "string" || !sessionId) return;
+  try {
+    const comp = await ctx.context.get({ sessionId });
+    if (!comp) return;
+    const win = comp.model?.contextWindow;
+    if (!Number.isFinite(win) || win <= 0) return;
+    const used =
+      typeof comp.providerContextTokens === "number"
+        ? comp.providerContextTokens
+        : typeof comp.estimatedTokens === "number"
+          ? comp.estimatedTokens
+          : null;
+    if (used === null) return;
+    const pct = Math.max(0, Math.min(100, Math.round((used / win) * 100)));
+    ctxState.set(sessionId, { used, window: win, pct });
+    render(ctx, sessionId, log);
+  } catch {
+    /* context.get 不可用或该会话无上下文数据：静默跳过 */
+  }
+}
+
+function refreshSessions(ctx, sessions, log) {
+  if (!Array.isArray(sessions)) return;
+  for (const s of sessions) {
+    if (s && typeof s.sessionId === "string" && s.sessionId) void refreshContext(ctx, s.sessionId, log);
+  }
 }
 
 export function activate(ctx) {
@@ -107,12 +169,39 @@ export function activate(ctx) {
         // 流式阶段 outputTokens / 首字耗时可能还没到，用同一请求的终值兜底（同 requestId 才是同一请求）。
         const merged = e.phase === "streaming" ? { ...(lastFinal.get(reqKey(e)) ?? {}), ...stripUndef(rec) } : rec;
 
-        setSlot(ctx, e.sessionId, `${tps} tok/s`, detailLines(merged, e.phase), log);
+        storeSpeed(e.sessionId, tps, detailLines(merged, e.phase));
+        render(ctx, e.sessionId, log);
       } catch (err) {
         log.error("token-speed: 处理生成事件失败", String(err && err.message ? err.message : err));
       }
     })
   );
+
+  // 上下文占用（原生能力，可选）：拿不到就只显示速度，不报错。
+  if (ctx.context?.onDidChange) {
+    disposers.push(
+      ctx.context.onDidChange((e) => {
+        if (e && typeof e.sessionId === "string" && e.sessionId) void refreshContext(ctx, e.sessionId, log);
+      })
+    );
+  }
+  if (ctx.workbench?.visibleSessions) {
+    void (async () => {
+      try {
+        const list = await ctx.workbench.visibleSessions();
+        refreshSessions(ctx, list, log);
+      } catch {
+        /* ignore */
+      }
+    })();
+    if (ctx.workbench.onDidChange) {
+      disposers.push(
+        ctx.workbench.onDidChange((e) => {
+          if (e && Array.isArray(e.sessions)) refreshSessions(ctx, e.sessions, log);
+        })
+      );
+    }
+  }
 
   // 状态位 target 必须指向一个已声明的 command；注册成点击查看明细。
   if (ctx.commands?.register) {
@@ -145,6 +234,8 @@ export function deactivate() {
   }
   disposers = [];
   lastFinal.clear();
+  speedState.clear();
+  ctxState.clear();
   slotDisabled = false;
   slotFailures = 0;
 }
