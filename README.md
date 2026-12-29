@@ -42,6 +42,21 @@ Show live model output speed (tok/s), TTFT, context usage and recent requests in
 - ZCode 升级后不需要重新注入，也不会因为 `app.asar` 被覆盖而失效
 - 空闲时零开销（无轮询、无常驻进程）
 
+### 与 ByteRax/zcode-token-usage-statusbar 的对比
+
+两者不是替代关系，定位不同：
+
+| 维度 | token-speed | zcode-token-usage-statusbar |
+|---|---|---|
+| 实现方式 | 原生扩展 API（extension / slots / views） | 改 `app.asar` + 注入 DOM + 常驻 Python |
+| 权限 | 零（全部 `grant: "none"`） | 声明 `sessions.write` |
+| ZCode 升级后 | 无需处理 | 需重新注入 |
+| 常驻开销 | 无 | Python 常驻进程约 80–140 MB |
+| 覆盖范围 | 速度 / TTFT / 上下文占用 / 最近请求 / 明细面板 | 50+ 功能（主题、宠物、行情、多源额度、账号管家…） |
+| 体积 | 约 25 KB（3 个文件） | 约 132 MB（2086 个文件） |
+
+想要全套增强功能用上游；想要一个零权限、升级不失效的速度与上下文读数用这个。
+
 ## 安装
 
 ### 通过 Git 仓库
